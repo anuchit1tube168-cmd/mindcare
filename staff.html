@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>รายงานผู้ดูแล · ระบบดูแลใจ</title>
+<style>
+  :root {
+    --bg: #0B2A1D; --panel: #12382A; --panel2: #184634; --line: #2A5A45;
+    --ink: #F3EBD3; --muted: #B9C7B8; --gold: #E5B65A; --brick: #B5523B;
+    --red: #E5484D; --orange: #F08A3C; --yellow: #E8C547; --green: #4CAF7A;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Noto Sans Thai", "IBM Plex Sans Thai", "Sukhumvit Set", "Leelawadee UI", Tahoma, sans-serif;
+    -webkit-text-size-adjust: 100%; }
+  body { padding: 16px 16px 48px; max-width: 760px; margin: 0 auto; line-height: 1.6; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: var(--gold); color: var(--bg);
+    display: grid; place-items: center; font-weight: 800; font-size: 20px; flex: none; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 16px; }
+  .bar input { flex: 1 1 160px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; }
+  button { padding: 10px 14px; border-radius: 10px; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+  .btn-gold { background: var(--gold); color: var(--bg); }
+  .btn-ghost { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 18px; font-weight: 800; word-break: break-word; }
+  .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 800; font-size: 13px; color: #111; }
+  .RED { background: var(--red); color: #fff; } .ORANGE { background: var(--orange); }
+  .YELLOW { background: var(--yellow); } .GREEN { background: var(--green); }
+  .rowhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .rowhead b { font-size: 15px; }
+  dl { display: grid; grid-template-columns: minmax(110px, 40%) 1fr; gap: 4px 10px; margin: 0; font-size: 14px; }
+  dt { color: var(--muted); } dd { margin: 0; word-break: break-word; }
+  .msg { text-align: center; padding: 28px 16px; color: var(--muted); }
+  .msg h2 { color: var(--gold); font-size: 17px; margin: 0 0 6px; }
+  .count { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .spin { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--gold); border-radius: 50%;
+    animation: s 0.9s linear infinite; margin: 0 auto 10px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">ใ</div>
+  <div>
+    <h1 id="title">รายงานผู้ดูแล</h1>
+    <div class="sub">ระบบดูแลใจ วพอ.พอ. · สำหรับ ผปค. เท่านั้น</div>
+  </div>
+</header>
+
+<form class="bar" id="searchForm" autocomplete="off">
+  <input id="sid" inputmode="numeric" maxlength="7" placeholder="ค้นประวัติรายคน: รหัส 7 หลัก">
+  <button class="btn-gold" type="submit">ค้นหา</button>
+  <button class="btn-ghost" type="button" id="dlBtn" disabled>ดาวน์โหลด CSV</button>
+</form>
+
+<main id="out"><div class="card msg"><div class="spin"></div>กำลังโหลด…</div></main>
+<footer>ข้อมูลไม่ถูกเก็บในเครื่องนี้ · ห้ามส่งต่อลิงก์นี้ให้ผู้อื่น</footer>
+
+<script>
+(function () {
+  "use strict";
+  // ลิงก์นี้มาจากปุ่มใน Telegram: กุญแจอยู่หลัง # จึงไม่ถูกส่งไปที่ GitHub
+  // ดึงข้อมูลแบบไม่แนบบัญชี Google ของเครื่อง → แก้ปัญหา "ไม่สามารถเปิดไฟล์ได้" เมื่อมือถือล็อกอินหลายบัญชี
+  var EXEC = "https://script.google.com/macros/s/AKfycbwPAuG-IB7WNvpugmi3gTaCSbQF0ZJqUB2-mae_RVtTmBSUy2mycTgAiHI3pQRcb85bkw/exec";
+  var ALLOWED = { report: 1, id: 1, studentId: 1, days: 1, level: 1, year: 1 };
+  var out = document.getElementById("out");
+  var titleEl = document.getElementById("title");
+  var dlBtn = document.getElementById("dlBtn");
+  var lastCsv = "", lastName = "report.csv";
+
+  function readHash() {
+    var p = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var o = {};
+    p.forEach(function (v, k) { o[k] = v; });
+    return o;
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function show(html) { out.innerHTML = html; }
+  function message(h, body) { show('<div class="card msg"><h2>' + esc(h) + "</h2>" + esc(body) + "</div>"); }
+
+  // CSV ที่ระบบส่งมาอาจห่อค่าแบบ Excel เช่น ="6803941" — แกะออกให้อ่านง่าย
+  function clean(v) {
+    v = String(v == null ? "" : v).trim();
+    var m = v.match(/^="?(.*?)"?$/);
+    return v.charAt(0) === "=" && m ? m[1] : v;
+  }
+
+  function parseCsv(text) {
+    text = text.replace(/^﻿/, "");
+    var rows = [], row = [], cur = "", q = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else { q = false; } }
+        else cur += c;
+      } else if (c === '"') q = true;
+      else if (c === ",") { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cur); cur = "";
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+        row = [];
+      } else cur += c;
+    }
+    if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+    return rows.map(function (r) { return r.map(clean); });
+  }
+
+  function riskChip(v) {
+    var s = String(v || "").toUpperCase();
+    var lv = ["RED", "ORANGE", "YELLOW", "GREEN"].filter(function (x) { return s.indexOf(x) >= 0; })[0];
+    return lv ? '<span class="chip ' + lv + '">' + esc(v) + "</span>" : esc(v);
+  }
+
+  function titleFor(p) {
+    var r = p.report;
+    if (r === "student" || r === "downloadStudentReport") return "ประวัติรายคน " + (p.id || p.studentId || "");
+    if (r === "missing" || r === "downloadMissingReport") return "รายชื่อที่ยังไม่ทำ" + (p.year ? " ปี " + p.year : "");
+    var t = "รายงานผลประเมิน";
+    if (p.level) t += " ระดับ " + p.level;
+    if (p.days) t += " ย้อนหลัง " + p.days + " วัน";
+    if (p.year) t += " ปี " + p.year;
+    return t;
+  }
+
+  function render(rows, p) {
+    if (!rows.length) return message("ไม่มีข้อมูล", "");
+    var head = rows[0], body = rows.slice(1);
+    var riskCol = head.findIndex(function (h) { return /ระดับความเสี่ยง|risk/i.test(h); });
+    var html = "";
+
+    if ((p.report === "student" || p.report === "downloadStudentReport") && body.length) {
+      var col = function (re) { return head.findIndex(function (h) { return re.test(h); }); };
+      // เรียงให้ครั้งล่าสุดขึ้นก่อนเสมอ (ไม่ขึ้นกับลำดับที่ระบบส่งมา)
+      if (body.every(function (r) { return /^\d+$/.test(r[0]); })) {
+        body = body.slice().sort(function (x, y) { return Number(y[0]) - Number(x[0]); });
+      }
+      var last = body[0];
+      var iName = col(/ชื่อ/), iYear = col(/ชั้นปี|รุ่น/), iTime = col(/วันเวลา|timestamp/i);
+      html += '<div class="card summary">' +
+        stat("ชื่อ-สกุล", iName >= 0 ? last[iName] : "-") +
+        stat("ชั้นปี", iYear >= 0 ? last[iYear] : "-") +
+        stat("ทำแล้ว", body.length + " ครั้ง") +
+        '<div class="stat"><div class="k">ผลล่าสุด</div><div class="v">' + (riskCol >= 0 ? riskChip(last[riskCol]) : "-") +
+        "</div>" + (iTime >= 0 ? '<div class="k">' + esc(last[iTime]) + "</div>" : "") + "</div></div>";
+    }
+
+    html += '<p class="count">ทั้งหมด ' + body.length + " รายการ</p>";
+    if (!body.length) html += '<div class="card msg">ไม่มีรายการ</div>';
+    body.forEach(function (r) {
+      var first = esc(r[0]) + (r[1] ? " · " + esc(r[1]) : "");
+      html += '<div class="card"><div class="rowhead"><b>' + first + "</b>" +
+        (riskCol >= 0 ? riskChip(r[riskCol]) : "") + "</div><dl>";
+      head.forEach(function (h, i) {
+        if (i < 2 || i === riskCol || r[i] === "" || r[i] == null) return;
+        html += "<dt>" + esc(h) + "</dt><dd>" + esc(r[i]) + "</dd>";
+      });
+      html += "</dl></div>";
+    });
+    show(html);
+  }
+
+  function stat(k, v) { return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + "</div></div>"; }
+
+  function load() {
+    var p = readHash();
+    if (!p.k) return message("ลิงก์ไม่ครบ", "กรุณาเปิดจากปุ่มในกลุ่ม Telegram ของ ผปค.");
+    if (!p.report) p.report = "student";
+    titleEl.textContent = titleFor(p);
+    document.title = titleFor(p) + " · ระบบดูแลใจ";
+    if (p.report === "student" && (p.id || p.studentId)) document.getElementById("sid").value = p.id || p.studentId;
+
+    var qs = new URLSearchParams();
+    qs.set("key", p.k);
+    Object.keys(p).forEach(function (k) { if (ALLOWED[k]) qs.set(k, p[k]); });
+
+    show('<div class="card msg"><div class="spin"></div>กำลังโหลด…</div>');
+    dlBtn.disabled = true;
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 45000);
+    fetch(EXEC + "?" + qs.toString(), { credentials: "omit", cache: "no-store", signal: ctrl.signal })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      })
+      .then(function (t) {
+        clearTimeout(timer);
+        if (/^\s*</.test(t)) return message("เปิดไม่ได้", "ลิงก์นี้หมดอายุหรือไม่มีสิทธิ์ กรุณาเปิดจากปุ่มในข้อความใหม่ใน Telegram");
+        lastCsv = t;
+        lastName = "MindCare_" + titleFor(p).replace(/\s+/g, "_") + ".csv";
+        dlBtn.disabled = false;
+        render(parseCsv(t), p);
+      })
+      .catch(function (e) {
+        clearTimeout(timer);
+        message("โหลดข้อมูลไม่สำเร็จ", e.name === "AbortError" ? "ระบบตอบช้าเกินไป ลองกดค้นหาอีกครั้ง" : "ตรวจสัญญาณอินเทอร์เน็ตแล้วลองใหม่ (" + e.message + ")");
+      });
+  }
+
+  document.getElementById("searchForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var id = document.getElementById("sid").value.trim();
+    if (!/^\d{7}$/.test(id)) { message("รหัสไม่ถูกต้อง", "กรอกรหัสประจำตัว 7 หลัก"); return; }
+    var p = readHash();
+    if (!p.k) return message("ลิงก์ไม่ครบ", "กรุณาเปิดจากปุ่มในกลุ่ม Telegram ของ ผปค.");
+    location.hash = new URLSearchParams({ k: p.k, report: "student", id: id }).toString();
+  });
+
+  dlBtn.addEventListener("click", function () {
+    if (!lastCsv) return;
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lastCsv], { type: "text/csv;charset=utf-8" }));
+    a.download = lastName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  });
+
+  window.addEventListener("hashchange", load);
+  load();
+})();
+</script>
+</body>
+</html>
