@@ -483,19 +483,20 @@
   <h1>ยินดีต้อนรับ<br>เริ่มจากบอกเราหน่อยว่าคุณเป็นใคร</h1>
 
   <div class="card">
-    <h2>กรอกรหัสประจำตัวและชื่อ-สกุล</h2>
-    <p class="privacy-note" style="margin-bottom:14px;">
-      นักเรียนกรอก<strong>รหัสประจำตัว 7 หลัก</strong> และ<strong>ชื่อ-สกุล</strong> ·
-      บุคลากรหรือบุคคลภายนอกที่ไม่มีรหัส เว้นช่องรหัสว่างไว้ กรอกเฉพาะชื่อได้เลย
+    <h2 id="identify-title">กรอกรหัสประจำตัว 7 หลัก</h2>
+    <p class="privacy-note" id="identify-note" style="margin-bottom:14px;">
+      นักเรียน<strong>ต้องกรอกรหัสประจำตัว 7 หลัก</strong> ระบบจะตรวจกับทะเบียนและแสดงชื่อให้ยืนยันก่อนเริ่ม ·
+      กรอกครั้งเดียว ครั้งต่อไประบบจำให้
     </p>
     <input class="field" id="in-code" type="tel" inputmode="numeric" maxlength="7"
-           autocomplete="off" placeholder="รหัสประจำตัว 7 หลัก (นักเรียนต้องกรอก)" style="margin-bottom:10px;">
+           autocomplete="off" placeholder="รหัสประจำตัว 7 หลัก" style="margin-bottom:10px;">
     <input class="field" id="in-name" type="text" maxlength="60" autocomplete="off"
-           placeholder="ชื่อ - สกุล" style="font-size:18px; letter-spacing:normal;">
+           placeholder="ชื่อ - สกุล (บุคลากร/บุคคลภายนอก)" style="font-size:18px; letter-spacing:normal; display:none;">
     <div class="field-err" id="err-identity"></div>
   </div>
 
   <button class="btn btn-gold" id="btn-identify">ถัดไป</button>
+  <a class="admin-link" id="link-staff" href="#">บุคลากร / บุคคลภายนอก (ไม่มีรหัสนักเรียน) กดที่นี่</a>
   <a class="admin-link" id="link-admin" href="mindcare-dashboard.html">สำหรับผู้ดูแล (ต้องมีรหัสเข้าใช้งาน)</a>
 </section>
 
@@ -811,70 +812,115 @@ function activeStudentId() {
   return identity.id || liffState.studentId || queryParam("sid") || CONFIG.STUDENT_ID;
 }
 
-/**
- * ตรวจสอบรูปแบบข้อมูลที่กรอกแบบ local ทั้งหมด ไม่เรียก backend
- * กรอกครบถูกรูปแบบ = ไปต่อทันที ไม่มีขั้นยืนยันชื่อจากทะเบียน
- * (เดิมเรียก verifyStudent ไปตรวจกับ Roster ก่อน แต่ทำให้หน้าใช้งานไม่ได้
- *  เมื่อ Apps Script ยังไม่ได้ deploy เวอร์ชันล่าสุด — ตัดออกเพื่อความเสถียร)
- */
-function handleIdentify() {
+/* ---------- หน้าระบุตัวตน ----------
+ * นักเรียน: ต้องกรอกรหัส 7 หลักที่อยู่ในทะเบียน → แสดงชื่อ (ปิดบางส่วน) ให้กด "ใช่ ฉันเอง" ก่อนเริ่ม
+ * บุคลากร/บุคคลภายนอก: ต้องกดลิงก์แยกก่อนจึงกรอกชื่อได้ (ผลไม่ปนกับยอดนักเรียน)
+ * เหตุผล: เดิมกรอกชื่อเล่นแทนรหัสได้ → แจ้งเตือนไม่มีรหัส/ชื่อจริง และนับยอดรายชั้นปีไม่ได้
+ * LINE ที่ผูกรหัสไว้แล้วจะใช้รหัสอื่นไม่ได้ (หลังบ้านตอบ locked) ต้องให้ ผปค. ปลดในชีต Bindings */
+const identityMode = { staff: false, verified: null };
+
+function identityMsg(text, color) {
   const errEl = document.getElementById("err-identity");
+  if (!errEl) return;
+  errEl.style.color = color || "#E8C57E";
+  errEl.textContent = text || "";
+}
+
+function resetIdentifyButton() {
+  identityMode.verified = null;
+  const btn = document.getElementById("btn-identify");
+  if (btn) { btn.textContent = "ถัดไป"; btn.disabled = false; }
+}
+
+/** ตรวจรหัสกับทะเบียน — ลองซ้ำเมื่อระบบไม่ว่าง (เช่น นักเรียนเข้าพร้อมกันทั้งห้อง) */
+async function verifyStudentCode(code) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(CONFIG.GAS_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "verifyStudent", studentId: code, lineUserId: liffState.userId || "" }),
+      });
+      const data = await res.json();
+      // คำตอบที่ชัดเจนจากทะเบียน → ใช้ได้เลย / error อื่น (ล็อก, เซิร์ฟเวอร์) → ลองใหม่
+      if (data && (data.ok || data.locked || data.notFound || /ไม่พบ|7 หลัก/.test(String(data.error || "")))) return data;
+    } catch (e) {}
+    if (i < 2) await new Promise(function (r) { setTimeout(r, 1500 * (i + 1)); });
+  }
+  return { ok: false, unavailable: true, error: "ระบบไม่ว่างชั่วคราว กรุณากด 'ถัดไป' อีกครั้งในอีกสักครู่" };
+}
+
+function startAsVerifiedStudent(code) {
+  const v = identityMode.verified || {};
+  identity.id = code;
+  identity.name = v.nameMasked || ("นักเรียนรหัส " + code);
+  identity.userType = "student";
+  identity.year = v.year || "";
+  saveIdentityLocal();
+  bindLineToStudent(code); // ผูก LINE กับรหัสครั้งเดียว ครั้งหน้าไม่ต้องกรอกอีก
+  resetIdentifyButton();
+  showScreen("screen-intro");
+}
+
+async function handleIdentify() {
+  const btn = document.getElementById("btn-identify");
   const code = String(document.getElementById("in-code").value || "").trim();
-  let name = String(document.getElementById("in-name").value || "").trim().replace(/\s+/g, " ");
-  if (errEl) errEl.textContent = "";
+  const name = String(document.getElementById("in-name").value || "").trim().replace(/\s+/g, " ");
 
-  // ถ้ายังไม่กรอกทั้งรหัสและชื่อ -> แจ้งเตือนให้กรอกก่อนไปต่อ
-  if (!code && !name) {
-    if (errEl) {
-      errEl.style.color = "#E8C57E";
-      errEl.textContent = "กรุณากรอกรหัสประจำตัว 7 หลัก หรือชื่อ-สกุลของคุณก่อนเริ่มทำแบบประเมิน";
-    }
-    document.getElementById("in-code").focus();
-    return;
-  }
-
-  // ถ้าระบุรหัสมา แต่ไม่ครบ 7 หลัก
-  if (code && !/^\d{7}$/.test(code)) {
-    if (errEl) {
-      errEl.style.color = "#E8C57E";
-      errEl.textContent = "รหัสประจำตัวต้องเป็นตัวเลข 7 หลัก (หรือลบออกเพื่อกรอกเฉพาะชื่ออย่างเดียว)";
-    }
-    document.getElementById("in-code").focus();
-    return;
-  }
-
-  // กรณีที่ 1: กรอกรหัสประจำตัว 7 หลัก
-  if (code && /^\d{7}$/.test(code)) {
-    identity.id = code;
-    identity.name = name || ("นักเรียนรหัส " + code);
-    identity.userType = "student";
-    saveIdentityLocal();
-    bindLineToStudent(code); // ผูก LINE กับรหัสครั้งเดียว ครั้งหน้าไม่ต้องกรอกอีก
-    showScreen("screen-intro");
-    return;
-  }
-
-  // กรณีที่ 2: เว้นช่องรหัสว่างไว้ และระบุชื่อ
-  // เหตุผล: นักเรียนหลายคนกรอกแค่ "เลขที่+ชื่อเล่น" ทำให้แจ้งเตือนไม่มีรหัส/ชื่อจริง → เตือนก่อน 1 ครั้ง
-  if (name) {
-    if (!identity._staffWarned) {
-      identity._staffWarned = true;
-      if (errEl) {
-        errEl.style.color = "#E8C57E";
-        errEl.textContent = "นักเรียน: กรุณากรอกรหัสประจำตัว 7 หลักด้วย เพื่อให้ ผปค. ดูแลได้ถูกคน · " +
-          "ถ้าเป็นบุคลากร/บุคคลทั่วไป กด 'ถัดไป' อีกครั้ง";
-      }
-      document.getElementById("in-code").focus();
-      return;
-    }
+  if (identityMode.staff) {
+    if (name.length < 2) { identityMsg("กรุณากรอกชื่อ-สกุล"); document.getElementById("in-name").focus(); return; }
     identity.id = "N-" + name;
     identity.name = name;
     identity.userType = "staff";
     saveIdentityLocal();
-    try { localStorage.setItem("mindcare_staff_confirmed", "1"); } catch (e) {}
     showScreen("screen-intro");
     return;
   }
+
+  if (!/^\d{7}$/.test(code)) {
+    identityMsg("กรุณากรอกรหัสประจำตัวเป็นตัวเลข 7 หลัก");
+    document.getElementById("in-code").focus();
+    return;
+  }
+
+  // กดครั้งที่สองหลังเห็นชื่อจากทะเบียนแล้ว = ยืนยันว่าเป็นตัวเอง
+  if (identityMode.verified && identityMode.verified.studentId === code) { startAsVerifiedStudent(code); return; }
+
+  if (!CONFIG.GAS_ENDPOINT) { identityMode.verified = { studentId: code }; startAsVerifiedStudent(code); return; }
+
+  btn.disabled = true;
+  identityMsg("กำลังตรวจรหัสกับทะเบียน…", "#E5B65A");
+  const data = await verifyStudentCode(code);
+  btn.disabled = false;
+
+  if (data.ok) {
+    identityMode.verified = { studentId: code, nameMasked: data.nameMasked || "", year: data.year || "" };
+    identityMsg("พบในทะเบียน: " + (data.nameMasked || "") + (data.year ? " (" + data.year + ")" : "") +
+      " — ถ้าใช่คุณ กดปุ่มด้านล่าง", "#5FB77E");
+    btn.textContent = "ใช่ ฉันเอง เริ่มเลย";
+    return;
+  }
+  resetIdentifyButton();
+  identityMsg(data.error || "ไม่พบรหัสนี้ในทะเบียน กรุณาตรวจสอบหรือติดต่อ ผปค.", data.locked ? "#E88A7A" : "#E8C57E");
+}
+
+function setStaffMode(on) {
+  identityMode.staff = !!on;
+  resetIdentifyButton();
+  identityMsg("");
+  const codeEl = document.getElementById("in-code");
+  const nameEl = document.getElementById("in-name");
+  const link = document.getElementById("link-staff");
+  const title = document.getElementById("identify-title");
+  const note = document.getElementById("identify-note");
+  codeEl.style.display = on ? "none" : "";
+  nameEl.style.display = on ? "" : "none";
+  if (title) title.textContent = on ? "บุคลากร / บุคคลภายนอก" : "กรอกรหัสประจำตัว 7 หลัก";
+  if (note) note.textContent = on
+    ? "สำหรับผู้ที่ไม่ใช่นักเรียนเท่านั้น · นักเรียนต้องกลับไปกรอกรหัส 7 หลัก มิฉะนั้น ผปค. จะไม่พบผลของคุณ"
+    : "นักเรียนต้องกรอกรหัสประจำตัว 7 หลัก ระบบจะตรวจกับทะเบียนและแสดงชื่อให้ยืนยันก่อนเริ่ม · กรอกครั้งเดียว ครั้งต่อไประบบจำให้";
+  if (link) link.textContent = on ? "← ฉันเป็นนักเรียน (กรอกรหัส 7 หลัก)" : "บุคลากร / บุคคลภายนอก (ไม่มีรหัสนักเรียน) กดที่นี่";
+  (on ? nameEl : codeEl).focus();
 }
 
 /** ผูก LINE userId กับรหัสนักเรียน (ไม่รอผล — ถ้าล้มเหลว ระบบหลังบ้านยังจับคู่ให้จากรหัสที่ส่งมากับผลประเมิน) */
@@ -2114,45 +2160,17 @@ function showCare() {
 
 /* ---------- ผูกเหตุการณ์ ---------- */
 document.getElementById("btn-identify").addEventListener("click", handleIdentify);
-document.getElementById("in-code").addEventListener("input", async (e) => {
-  const code = String(e.target.value || "").trim();
-  const errEl = document.getElementById("err-identity");
-  if (code.length === 7 && /^\d{7}$/.test(code)) {
-    errEl.style.color = "#E5B65A";
-    errEl.textContent = "กำลังค้นหารหัสนักเรียนในระบบ...";
-    if (CONFIG.GAS_ENDPOINT) {
-      try {
-        const res = await fetch(CONFIG.GAS_ENDPOINT, {
-          method: "POST",
-          body: JSON.stringify({ action: "verifyStudent", studentId: code }),
-        });
-        const data = await res.json();
-        if (data.ok) {
-          errEl.style.color = "#5FB77E";
-          errEl.textContent = `✓ พบข้อมูลนักเรียน (${data.nameMasked || "ในทะเบียน วพอ."})`;
-          const nameField = document.getElementById("in-name");
-          if (!nameField.value && data.nameMasked) {
-            nameField.value = data.nameMasked;
-          }
-          identity.year = data.year || "";
-        } else {
-          errEl.style.color = "#C9C2AE";
-          errEl.textContent = "ไม่พบรหัสในทะเบียน สามารถกรอกชื่อ-สกุลในช่องด้านล่างได้เลย";
-        }
-      } catch (err) {
-        errEl.style.color = "#C9C2AE";
-        errEl.textContent = "รหัสประจำตัว 7 หลักถูกต้อง กรอกชื่อ-สกุลในช่องด้านล่างต่อได้เลย";
-      }
-    } else {
-      errEl.style.color = "#5FB77E";
-      errEl.textContent = "✓ รหัสประจำตัว 7 หลักถูกต้อง กรอกชื่อ-สกุลในช่องด้านล่างต่อได้เลย";
-    }
-  } else if (code.length === 0) {
-    errEl.textContent = "";
-  }
+document.getElementById("in-code").addEventListener("input", () => {
+  // แก้รหัสแล้วต้องตรวจกับทะเบียนใหม่
+  if (identityMode.verified) resetIdentifyButton();
+  identityMsg("");
+});
+document.getElementById("link-staff").addEventListener("click", (e) => {
+  e.preventDefault();
+  setStaffMode(!identityMode.staff);
 });
 document.getElementById("in-code").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") document.getElementById("in-name").focus();
+  if (e.key === "Enter") handleIdentify();
 });
 document.getElementById("in-name").addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleIdentify();
@@ -2495,7 +2513,8 @@ initLiff().then(async () => {
     localType = localStorage.getItem("mindcare_user_type") || "";
   } catch (e) {}
 
-  const activeId = liffState.studentId || queryParam("sid") || (/^\d{7}$/.test(localId) || localType === "staff" ? localId : "");
+  // LINE ที่ผูกรหัสไว้แล้วมาก่อนเสมอ (ล็อกรหัสกับ LINE)
+  const activeId = liffState.studentId || queryParam("sid") || (/^\d{7}$/.test(localId) ? localId : "");
   const activeName = queryParam("nm") || liffState.displayName || localName;
 
   // เติมค่าใส่ช่องพิมพ์หน้าระบุตัวตนเป็น fallback
@@ -2506,10 +2525,9 @@ initLiff().then(async () => {
 
   // ข้ามหน้าระบุตัวตนเฉพาะเมื่อ (ก) มีรหัส 7 หลักจริง หรือ (ข) เคยยืนยันเองว่าเป็นบุคลากร
   // เดิมใช้ชื่อ LINE อย่างเดียวก็ข้ามได้ → แจ้งเตือน ผปค. ขึ้นแค่ "N-ชื่อเล่น" ไม่มีรหัส/ชื่อจริง
-  let staffConfirmed = false;
-  try { staffConfirmed = localStorage.getItem("mindcare_staff_confirmed") === "1"; } catch (e) {}
+  try { localStorage.removeItem("mindcare_staff_confirmed"); } catch (e) {}
   const hasRealId = /^\d{7}$/.test(activeId);
-  if (hasRealId || (staffConfirmed && localId && localType === "staff")) {
+  if (hasRealId) {
     identity.id = activeId || ("N-" + activeName);
     identity.name = activeName || ("นักเรียนรหัส " + activeId);
     identity.userType = hasRealId ? "student" : "staff";
